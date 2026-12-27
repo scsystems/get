@@ -5,9 +5,8 @@ repo_dir="$dir/core_docker"
 gh_config="$HOME/.config/gh"
 bin_dir="$HOME/.local/bin"
 img=alpine:3.21
-repo=https://github.com/scsystems/core_docker.git
 step=0
-step() { step=$((step+1)); printf '\n[%s/4] %s\n' "$step" "$1"; }
+step() { step=$((step+1)); printf '\n[%s/5] %s\n' "$step" "$1"; }
 fail() { echo "$1"; exit 1; }
 
 clip() {
@@ -58,18 +57,20 @@ else
 fi
 in_gh "$img" chown -R "$(id -u):$(id -g)" /gh
 
-step "Downloading core_docker"
-if [ -d "$repo_dir/.git" ]; then
-  echo "core_docker: already in $repo_dir"
-else
-  in_gh -v "$dir:/out" -e HOST_UID="$(id -u):$(id -g)" "$img" sh -c "
-    set -e
-    apk add -q git github-cli >/dev/null
-    gh auth setup-git -h github.com
-    git clone -q $repo /out/core_docker
-    chown -R \"\$HOST_UID\" /out/core_docker /gh
-  " || fail "Could not download core_docker. Check that your GitHub account can read scsystems/core_docker."
-fi
+step "Downloading core_docker and core_ansible"
+for name in core_docker core_ansible; do
+  if [ -d "$dir/$name/.git" ]; then
+    echo "$name: already in $dir/$name"
+  else
+    in_gh -v "$dir:/out" -e HOST_UID="$(id -u):$(id -g)" "$img" sh -c "
+      set -e
+      apk add -q git github-cli >/dev/null
+      gh auth setup-git -h github.com
+      git clone -q https://github.com/scsystems/$name.git /out/$name
+      chown -R \"\$HOST_UID\" /out/$name /gh
+    " || fail "Could not download $name. Check that your GitHub account can read scsystems/$name."
+  fi
+done
 
 step "Adding gh and git sign-in"
 docker build -q -t core-gh - >/dev/null <<'DOCKERFILE'
@@ -84,5 +85,8 @@ exec docker run --rm -i \$t -u "\$(id -u):\$(id -g)" -e HOME=/tmp -e GH_CONFIG_D
 WRAPPER
 chmod +x "$bin_dir/gh"
 git config --global credential.https://github.com.helper "!$bin_dir/gh auth git-credential"
+
+step "Setting up the Neo from core_ansible neo.yml"
+"$dir/core_ansible/bin/neo" || fail "core_ansible bin/neo failed"
 
 exec "$repo_dir/install-host.sh"
