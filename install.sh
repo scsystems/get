@@ -7,7 +7,7 @@ bin_dir="$HOME/.local/bin"
 img=alpine:3.21
 repo=https://github.com/scsystems/core_docker.git
 step=0
-step() { step=$((step+1)); printf '\n[%s/5] %s\n' "$step" "$1"; }
+step() { step=$((step+1)); printf '\n[%s/4] %s\n' "$step" "$1"; }
 fail() { echo "$1"; exit 1; }
 
 clip() {
@@ -85,7 +85,4 @@ WRAPPER
 chmod +x "$bin_dir/gh"
 git config --global credential.https://github.com.helper "!$bin_dir/gh auth git-credential"
 
-step "Building the image and adding shortcuts (a few minutes the first time)"
-"$repo_dir/claude-docker" setup || fail "claude-docker setup failed"
-echo
-echo "Done. Open a new terminal and run: cdr"
+exec "$repo_dir/install-host.sh"
