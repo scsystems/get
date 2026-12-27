@@ -1,12 +1,11 @@
 #!/bin/sh
 set -eu
-dir="$HOME/work"
-repo_dir="$dir/core_docker"
+dir="$HOME/repos/scsystems"
 gh_config="$HOME/.config/gh"
 bin_dir="$HOME/.local/bin"
 img=alpine:3.21
 step=0
-step() { step=$((step+1)); printf '\n[%s/5] %s\n' "$step" "$1"; }
+step() { step=$((step+1)); printf '\n[%s/6] %s\n' "$step" "$1"; }
 fail() { echo "$1"; exit 1; }
 
 clip() {
@@ -57,8 +56,8 @@ else
 fi
 in_gh "$img" chown -R "$(id -u):$(id -g)" /gh
 
-step "Downloading core_docker and core_ansible"
-for name in core_docker core_ansible; do
+step "Downloading neo and core_docker"
+for name in neo core_docker; do
   if [ -d "$dir/$name/.git" ]; then
     echo "$name: already in $dir/$name"
   else
@@ -86,7 +85,12 @@ WRAPPER
 chmod +x "$bin_dir/gh"
 git config --global credential.https://github.com.helper "!$bin_dir/gh auth git-credential"
 
-step "Setting up the Neo from core_ansible neo.yml"
-"$dir/core_ansible/bin/neo" || fail "core_ansible bin/neo failed"
+step "Building the Neo (neo/bin/neo up)"
+"$dir/neo/bin/neo" up || fail "neo/bin/neo up failed"
 
-exec "$repo_dir/install-host.sh"
+step "Signing in to Claude for scs-cdr"
+if [ -r /dev/tty ]; then
+  "$dir/core_docker/tools/scs-cdr" --login < /dev/tty || echo "Claude sign-in did not finish; run: scs-cdr --login"
+fi
+echo
+echo "Done. Open a new terminal and run: scs-cdr   (check the Neo any time: $dir/neo/bin/neo status)"
