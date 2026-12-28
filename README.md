@@ -1,13 +1,13 @@
 # get
 
-One-line installers. Nothing secret lives here: each installer signs you in to GitHub before it downloads anything private.
-
-## core_docker (cdr) on any host with Docker
-
 ```sh
-curl -fsSL scsys.dev | sh
+curl -fsSL scsys.dev | sh                   # install, or upgrade
+curl -fsSL scsys.dev | sh -s -- --remove    # put the machine back as it was
 ```
 
-Asks for your sudo password once on Linux so you can use Docker without a reboot, puts the GitHub sign-in code on your clipboard and opens the page, clones one repo (`NEO_REPO`, default `scsystems/neo`) to `~/core/repos/<org>/<name>`, runs its `bin/neo up` (every other repo, vault, tool and command comes from that repo's rows), then `bin/neo after` (sign-ins) and `bin/neo status`. Every run is a line in `~/core/data/neo/runs.jsonl`. Safe to run again.
+It needs Docker. It asks for your sudo password once on Linux, so you can use Docker without a reboot, and for one GitHub
+approval. Then it clones one repo (`NEO_REPO`, default `scsystems/neo`) and runs that repo's engine. Nothing secret lives
+here.
 
-`scsys.dev` and `get.scsystems.dev` both redirect to this repo's `main/install.sh` (core_terraform `environments/scs-ops`).
+`scsys.dev` and `get.scsystems.dev` redirect to `install.sh` on main (core_terraform `environments/scs-ops`).
+`tests/run-install.sh <neo checkout>` runs the real piped line: install, upgrade, remove, compare the machine, install again.

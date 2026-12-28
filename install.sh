@@ -1,18 +1,10 @@
 #!/bin/sh
+# shellcheck disable=SC2016
 set -eu
-repo="${NEO_REPO:-scsystems/neo}"
-core_root="${CORE_ROOT:-$HOME/core}"
-dir="$core_root/repos/${repo%/*}"
-name="${repo#*/}"
-runs="$core_root/data/neo/runs.jsonl"
-t0=$(date +%s)
-gh_config="$HOME/.config/gh"
-bin_dir="$HOME/.local/bin"
-img=alpine:3.21
-step=0
-step() { step=$((step+1)); printf '\n[%s/6] %s\n' "$step" "$1"; }
-log_install() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"install","repo":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
-fail() { echo "$1"; log_install 1 "step $step"; exit 1; }
+
+step() { step=$((step+1)); printf '\n[%s/%s] %s\n' "$step" "$steps" "$1"; }
+log_line() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"%s","repo":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$action" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
+fail() { printf '\n%s\n' "$1"; log_line 1 "step $step"; exit 1; }
 
 clip() {
   if command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
@@ -25,78 +17,134 @@ browse() {
   fi
 }
 
-step "Checking Docker"
-command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
-if ! docker info >/dev/null 2>&1; then
-  [ "$(uname)" = Linux ] || fail "Start Docker Desktop, then run this again."
-  echo "Docker needs your sudo password once to let $USER use it."
-  sudo mkdir -p /etc/systemd/system/docker.socket.d
-  printf '[Socket]\nExecStartPost=/usr/bin/setfacl -m u:%s:rw /run/docker.sock\n' "$USER" | sudo tee /etc/systemd/system/docker.socket.d/user-access.conf >/dev/null
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now docker.socket >/dev/null 2>&1
-  sudo setfacl -m "u:$USER:rw" /run/docker.sock
-  docker info >/dev/null 2>&1 || fail "Docker still refuses $USER. Check: systemctl status docker.socket"
-fi
-echo "Docker: ready"
+in_gh() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" -v "$core_root:$core_root" core-gh "$@"; }
+engine() { CORE_ROOT="$core_root" "$clone/bin/neo" "$@" < /dev/null; }
 
-in_gh() { docker run --rm -v "$gh_config:/gh" -e GH_CONFIG_DIR=/gh "$@"; }
-mkdir -p "$gh_config" "$dir" "$bin_dir"
+docker_access() {
+  command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
+  if ! docker info >/dev/null 2>&1; then
+    [ "$(uname)" = Linux ] || fail "Start Docker Desktop, then run this again."
+    echo "Docker needs your sudo password once to let $USER use it."
+    sudo mkdir -p "${access%/*}"
+    printf '[Socket]\nExecStartPost=/usr/bin/setfacl -m u:%s:rw /run/docker.sock\n' "$USER" | sudo tee "$access" >/dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now docker.socket >/dev/null 2>&1
+    sudo setfacl -m "u:$USER:rw" /run/docker.sock
+    docker info >/dev/null 2>&1 || fail "Docker still refuses $USER. Check: systemctl status docker.socket"
+  fi
+  echo "Docker: ready"
+}
 
-step "Signing in to GitHub"
-if in_gh "$img" sh -c 'apk add -q github-cli >/dev/null && gh auth status -h github.com >/dev/null 2>&1'; then
-  echo "GitHub: already signed in"
-else
-  c=$(docker run -d -v "$gh_config:/gh" -e GH_CONFIG_DIR=/gh "$img" sh -c 'apk add -q github-cli >/dev/null && gh auth login -h github.com -p https -w --skip-ssh-key')
+github_sign_in() {
+  mkdir -p "$gh_config" "$clone_parent" "$bin_dir"
+  docker build -q -t core-gh - >/dev/null <<'DOCKERFILE'
+FROM alpine:3.21
+RUN apk add --no-cache github-cli git
+DOCKERFILE
+  case "$url" in https://github.com/*) ;; *) echo "GitHub: not needed for $url"; return 0 ;; esac
+  if in_gh gh auth status -h github.com >/dev/null 2>&1; then echo "GitHub: already signed in"; return 0; fi
+  c=$(docker run -d -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" core-gh gh auth login -h github.com -p https -w --skip-ssh-key)
   code=
-  while [ -z "$code" ] && [ "$(docker inspect -f '{{.State.Running}}' "$c")" = true ]; do
-    sleep 1
+  while [ -z "$code" ]; do
+    running=$(docker inspect -f '{{.State.Running}}' "$c")
     code=$(docker logs "$c" 2>&1 | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}' | head -1 || true)
+    [ "$running" = true ] || break
+    sleep 1
   done
   [ -n "$code" ] || { out=$(docker logs "$c" 2>&1 | tail -3); docker rm -f "$c" >/dev/null; fail "GitHub sign-in did not start: $out"; }
   clip "$code"
   browse https://github.com/login/device
-  echo "GitHub sign-in: your code $code is on the clipboard. In the page that opened, paste it and approve, including scsystems."
+  echo "GitHub sign-in: your code $code is on the clipboard. In the page that opened, paste it and approve."
   [ "$(docker wait "$c")" = 0 ] || { out=$(docker logs "$c" 2>&1 | tail -3); docker rm -f "$c" >/dev/null; fail "GitHub sign-in did not finish: $out"; }
   docker rm -f "$c" >/dev/null
   echo "GitHub: signed in"
-fi
-in_gh "$img" chown -R "$(id -u):$(id -g)" /gh
+}
 
-step "Downloading $repo"
-if [ -d "$dir/$name/.git" ]; then
-  echo "$name: already in $dir/$name"
-else
-  mkdir -p "$dir"
-  in_gh -v "$dir:/out" -e HOST_UID="$(id -u):$(id -g)" "$img" sh -c "
-    set -e
-    apk add -q git github-cli >/dev/null
-    gh auth setup-git -h github.com
-    git clone -q https://github.com/$repo.git /out/$name
-    chown -R \"\$HOST_UID\" /out/$name /gh
-  " || fail "Could not download $repo. Check that your GitHub account can read it."
-fi
+latest() {
+  if [ -d "$clone/.git" ]; then
+    in_gh sh -c 'gh auth setup-git -h github.com 2>/dev/null; cd "$1" && git pull -q --ff-only' sh "$clone" \
+      || { [ "$action" = remove ] || fail "Could not update $clone. It has local commits or edits; push or move them, then run this again."; }
+  else
+    in_gh sh -c 'gh auth setup-git -h github.com 2>/dev/null; git clone -q "$1" "$2"' sh "$url" "$clone" \
+      || fail "Could not download $repo. Check that your GitHub account can read it."
+  fi
+  echo "$repo: $(in_gh git -C "$clone" log -1 --format='%h %s')"
+}
 
-step "Adding gh and git sign-in"
-docker build -q -t core-gh - >/dev/null <<'DOCKERFILE'
-FROM alpine:3.21
-RUN apk add --no-cache github-cli git
-DOCKERFILE
-cat > "$bin_dir/gh" <<WRAPPER
+git_sign_in() {
+  cat > "$bin_dir/gh" <<WRAPPER
 #!/bin/sh
 t=
 [ -t 0 ] && t=-t
 exec docker run --rm -i \$t -u "\$(id -u):\$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" -v "\$PWD:\$PWD" -w "\$PWD" core-gh gh "\$@"
 WRAPPER
-chmod +x "$bin_dir/gh"
-git config --global credential.https://github.com.helper "!$bin_dir/gh auth git-credential"
+  chmod +x "$bin_dir/gh"
+  git config --global credential.https://github.com.helper "$helper"
+}
 
-step "Building every node ($name/bin/neo up)"
-CORE_ROOT="$core_root" "$dir/$name/bin/neo" up || fail "$name/bin/neo up failed; $name/bin/neo stats names the failing task"
+install() {
+  steps=5
+  step "Docker"; docker_access
+  step "GitHub"; github_sign_in
+  step "Getting $repo"; latest; git_sign_in
+  step "Building every node"
+  engine up || fail "$name up failed. The failing task is above; run this line again after it is fixed."
+  step "Sign-ins"
+  engine after || true
+  log_line 0 ""
+  echo
+  engine status || fail "Something above says FAIL. Run this line again; if it stays, paste this output."
+  printf '\nDone. Open a new terminal.\n'
+}
 
-step "Interactive steps ($name/bin/neo after)"
-CORE_ROOT="$core_root" "$dir/$name/bin/neo" after || true
+remove() {
+  steps=3
+  [ -d "$clone/.git" ] || { echo "Nothing to remove: $clone is not there."; exit 0; }
+  step "Docker"; docker_access
+  step "Removing every node"
+  mkdir -p "$gh_config"
+  if docker image inspect core-gh >/dev/null 2>&1; then latest; fi
+  engine remove || fail "The removal stopped before it finished. Nothing was lost; run this line again."
+  step "Removing the installer's own files"
+  kept=
+  if [ -z "$(git -C "$clone" status --porcelain)" ] && [ -z "$(git -C "$clone" log --branches --not --remotes --oneline)" ]; then rm -rf "$clone"; fi
+  rm -rf "$core_root/data/neo"
+  if grep -qs core-gh "$bin_dir/gh"; then rm -f "$bin_dir/gh"; fi
+  if ! command -v gh >/dev/null 2>&1; then rm -rf "$gh_config"; fi
+  if [ "$(git config --global --get credential.https://github.com.helper || true)" = "$helper" ]; then git config --global --remove-section credential.https://github.com; fi
+  if [ -f "$HOME/.gitconfig" ] && [ ! -s "$HOME/.gitconfig" ]; then rm -f "$HOME/.gitconfig"; fi
+  docker image rm -f core-gh neo-ansible >/dev/null 2>&1 || true
+  for d in "$core_root"/repos/* "$core_root/repos" "$core_root/data" "$core_root"; do rmdir "$d" 2>/dev/null || true; done
+  for d in .ansible/tmp .ansible .config/systemd/user/timers.target.wants .config/systemd/user .config/systemd .config .local/bin .local .cache; do rmdir "$HOME/$d" 2>/dev/null || true; done
+  if [ -f "$access" ]; then
+    echo "Taking back the Docker access needs your sudo password."
+    sudo rm -f "$access"
+    sudo rmdir "${access%/*}" 2>/dev/null || true
+    sudo systemctl daemon-reload
+    sudo setfacl -x "u:$USER" /run/docker.sock
+  fi
+  if [ -d "$core_root" ]; then kept=$(find "$core_root/repos" -maxdepth 3 -name .git 2>/dev/null | sed 's|/.git$||'); fi
+  printf '\nRemoved. Your logs, logins and sessions are in %s; delete it when you do not want them.\n' "$HOME/neo-archive"
+  if [ -n "$kept" ]; then printf 'Kept, because of work that is not pushed:\n%s\n' "$kept"; fi
+}
 
-log_install 0 ""
-echo
-CORE_ROOT="$core_root" "$dir/$name/bin/neo" status || true
-echo "Done. Open a new terminal. Check any time: $dir/$name/bin/neo status"
+main() {
+  action=install
+  for a in "$@"; do case "$a" in --remove) action=remove ;; *) echo "usage: install.sh [--remove]" >&2; exit 2 ;; esac; done
+  repo="${NEO_REPO:-scsystems/neo}"
+  url="${NEO_URL:-https://github.com/$repo.git}"
+  name="${repo#*/}"
+  core_root="${CORE_ROOT:-$HOME/core}"
+  clone_parent="$core_root/repos/${repo%/*}"
+  clone="$clone_parent/$name"
+  runs="$core_root/data/neo/runs.jsonl"
+  gh_config="$HOME/.config/gh"
+  bin_dir="$HOME/.local/bin"
+  helper="!$bin_dir/gh auth git-credential"
+  access=/etc/systemd/system/docker.socket.d/user-access.conf
+  step=0 t0=$(date +%s)
+  USER="${USER:-$(id -un)}"
+  "$action"
+}
+
+main "$@"
