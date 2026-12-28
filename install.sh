@@ -1,5 +1,5 @@
 #!/bin/sh
-# shellcheck disable=SC2016,SC1003,SC2086
+# shellcheck disable=SC2016,SC1003
 set -eu
 
 step() { step=$((step+1)); printf '\n[%s/%s] %s\n' "$step" "$steps" "$1"; }
@@ -88,8 +88,7 @@ install() {
   step "GitHub"; github_sign_in
   step "Getting $repo"; latest; git_sign_in
   step "Building every node"
-  if [ -n "$place" ]; then engine store "$place" || fail "The graph could not move to $(printf '%s' "$place" | sed -E 's#//[^@/]*@#//#')."; fi
-  if [ -n "$want" ]; then engine assign $want || fail "This machine could not be given: $want"; fi
+  engine ask || fail "The answer could not be saved. Run this line again."
   engine up || fail "$name up failed. The failing task is above; run this line again after it is fixed."
   step "Sign-ins"
   engine after || true
@@ -97,11 +96,6 @@ install() {
   engine status || fail "Not finished: see the FAIL above. Run this line again to retry it."
   log_line 0 ""
   engine report || true
-  if [ ! -s "$core_root/data/neo/rows/nodes" ]; then
-    printf '\nDone, and %s has nothing on it yet, because nobody gave it anything. Pick from these, then run this line with: -s -- --want <names>\n\n' "$(uname -n)"
-    engine nodes
-    return 0
-  fi
   printf '\nDone. Open a new terminal.\n'
 }
 
@@ -141,20 +135,9 @@ remove() {
   if [ -n "$kept" ]; then printf 'Kept, because of work that is not pushed:\n%s\n' "$kept"; fi
 }
 
-usage() { echo "usage: install.sh [--want node,node] [--store files|postgres|postgres://...] | --remove" >&2; exit 2; }
-
 main() {
   action=install
-  want='' place=''
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --remove) action=remove ;;
-      --want) [ $# -gt 1 ] || usage; shift; want=$(printf '%s' "$1" | tr ',' ' ') ;;
-      --store) [ $# -gt 1 ] || usage; shift; place=$1 ;;
-      *) usage ;;
-    esac
-    shift
-  done
+  case "$*" in '') ;; --remove) action=remove ;; *) echo "usage: install.sh [--remove]" >&2; exit 2 ;; esac
   repo="${NEO_REPO:-scsystems/neo}"
   url="${NEO_URL:-https://github.com/$repo.git}"
   name="${repo#*/}"

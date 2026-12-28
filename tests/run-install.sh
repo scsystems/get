@@ -10,7 +10,7 @@ cleanup() { docker ps -aq --filter "name=^$id-own" | xargs -r docker rm -f; dock
 trap 'cleanup >/dev/null 2>&1 || true' EXIT
 docker build -q -t neo-insttest-host - >/dev/null <<'D'
 FROM alpine:3.21
-RUN apk add --no-cache bash coreutils git docker-cli
+RUN apk add --no-cache bash coreutils git docker-cli util-linux-misc
 D
 docker volume create "$id" >/dev/null
 docker volume create "$id-before" >/dev/null
@@ -31,6 +31,7 @@ n() { cat > "graph/nodes/$1.yml"; }
 printf 'brick: report\nurl: file://%s/core/repos/test/reports.git\n' "$HOME" | n report
 printf "brick: command\nrun: sh \$CORE_ROOT/repos/test/neo/app.sh\ncheck: docker image inspect $id-image\nowns:\n  - {kind: container, name: '^$id-own'}\n  - {kind: volume, name: $id-own}\n  - {kind: volume, name: $id-before}\n  - {kind: network, name: $id-net}\n  - {kind: image, name: $id-image}\n  - {kind: path, name: .config/app}\n" | n app
 printf 'brick: signin\nneeds: [app]\nrun: touch "$HOME/.signed-in"\ncheck: test ! -e /tmp/signed-out\n' | n login
+printf 'brick: group\nabout: A login\nneeds: [login]\n' | n login-set
 git init -q --bare -b main "$HOME/core/repos/test/reports.git"
 git clone -q "$HOME/core/repos/test/reports.git" /tmp/seed 2>/dev/null; git -C /tmp/seed commit -q --allow-empty -m start; git -C /tmp/seed push -q origin HEAD:main
 seen() { git -C "$HOME/core/repos/test/reports.git" show "main:$(uname -n)/report.json" 2>/dev/null; }
@@ -50,14 +51,17 @@ snap() { find . \( -path ./.fixture -o -path "./core/repos/test/*.git" -o -path 
 snap > /tmp/before
 
 line --remove || fail "remove with nothing installed"; grep -q 'Nothing to remove' /tmp/out || fail "message when nothing is installed"
-line || fail "a machine nobody assigned"; grep -q 'has nothing on it yet' /tmp/out && grep -q '  tools ' /tmp/out || fail "it did not say what can be picked"; if [ -e .local/bin/jq ] || grep -q neo .bashrc; then fail "it was given something nobody chose"; fi
-step "a machine nobody assigned gets nothing, and is told what there is"
-line --store postgres --want managed,tools,login || fail "the install line"; grep -q '^Done' /tmp/out || fail "not done"; seen | grep '"store": "postgres"' >/dev/null || fail "store"; grep -q '^Done' /tmp/out || fail "the script did not run to its last line"; grep -q FAIL /tmp/out && fail "status has a FAIL"
+line || fail "no terminal to ask on"; grep -q 'no terminal to ask on' /tmp/out || fail "it did not say why nothing was installed"; if [ -e .local/bin/jq ] || grep -q neo .bashrc; then fail "it was given something nobody chose"; fi
+ask() { { sleep 1; printf '%b' "$1"; } | script -qec "cat $f/install.sh | bash --posix" /dev/null > /tmp/out 2>&1; }
+ask '9\nx\n1,3\n' || fail "the install line"; grep -q 'What is newbox for?' /tmp/out || fail "it did not ask"; git -C core/repos/test/up.git show main:graph/hosts/newbox.yml | tr -d '\n' | grep -q 'login-set.*tools' || fail "the answer was not saved"; [ -e "$HOME/.config/systemd/user/neo-sync.timer" ] && fail "it installed something not picked"
+printf 'wants: [login-set, tools, managed]\n' > /tmp/w; git -C "$f/neo" pull -q; cp /tmp/w "$f/neo/graph/hosts/newbox.yml"; git -C "$f/neo" commit -qam more; git -C "$f/neo" push -q
+line || fail "the install line again"; grep -q 'What is newbox for?' /tmp/out && fail "it asked twice"
+grep -q '^Done' /tmp/out || fail "not done"; grep -q '^Done' /tmp/out || fail "the script did not run to its last line"; grep -q FAIL /tmp/out && fail "status has a FAIL"
 grep -q 'login: already done' /tmp/out || fail "sign-in step"
 seen | grep -q '"state": "ok"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":0' || fail "the install did not report itself"
 touch /tmp/signed-out; line && fail "said yes without the sign-in"; grep -q '^Done' /tmp/out && fail "said Done without the sign-in"; seen | grep -q '"state": "failing"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":1.*Not finished' || fail "the missing sign-in was not reported"
 rm /tmp/signed-out; line || fail "retry"
-step "one piped line installs everything and runs to the end"
+step "one piped line asks one question, once, and installs only the answer"
 
 git -C "$f/neo" commit -q --allow-empty -m two; git -C "$f/neo" push -q; sed -i '/my shell/a # my later edit' .bashrc
 line || fail "the same line again"; grep -q ' two$' /tmp/out || fail "the second run did not update neo"; grep -q '^Done' /tmp/out || fail "second run did not finish"
@@ -68,7 +72,7 @@ mkdir -p /etc/systemd/system/docker.socket.d; echo x > /etc/systemd/system/docke
 line --remove || fail "the remove line"
 grep -q 'bystander' /tmp/out && fail "said it kept a repo that is not its own"
 snap > /tmp/after; diff /tmp/before /tmp/after || fail "the home folder is not what it was"
-for k in "container $id-store" "volume $id-store-data" "container $id-own-1" "volume $id-own" "network $id-net" "image $id-image"; do docker ${k% *} inspect "${k#* }" >/dev/null 2>&1 && fail "left behind: $k"; done
+for k in "container $id-own-1" "volume $id-own" "network $id-net" "image $id-image"; do docker ${k% *} inspect "${k#* }" >/dev/null 2>&1 && fail "left behind: $k"; done
 git -C core/repos/mine/bystander fsck >/dev/null 2>&1 && git -C core/repos/test/up.git rev-parse main >/dev/null 2>&1 || fail "another repo was damaged"
 docker volume inspect "$id-before" >/dev/null 2>&1 || fail "removed a volume that was there before the install"
 [ -e /etc/systemd/system/docker.socket.d ] && fail "Docker access was not taken back"; grep -q -- '-x u:me' "$f/setfacl.log" || fail "the socket permission was not taken back"
