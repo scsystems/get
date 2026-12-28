@@ -1,10 +1,10 @@
 #!/bin/sh
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC1003
 set -eu
 
 step() { step=$((step+1)); printf '\n[%s/%s] %s\n' "$step" "$steps" "$1"; }
-log_line() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"%s","repo":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$action" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
-fail() { printf '\n%s\n' "$1"; log_line 1 "step $step"; if [ -x "$clone/bin/neo" ]; then engine report || true; fi; exit 1; }
+log_line() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"%s","repo":"%s","rc":%s,"seconds":%s,"failed":"%s","changed":"","by":"install","user":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$action" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$(printf '%s' "$2" | tr -d '"\\' | tr '\n\t' '  ' | cut -c1-300)" "$(id -un)" >> "$runs"; }
+fail() { printf '\n%s\n' "$1"; log_line 1 "step $step: $1"; if [ -x "$clone/bin/neo" ]; then engine report || true; fi; exit 1; }
 
 clip() {
   if command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
@@ -18,7 +18,7 @@ browse() {
 }
 
 in_gh() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" -v "$core_root:$core_root" core-gh "$@"; }
-engine() { CORE_ROOT="$core_root" "$clone/bin/neo" "$@" < /dev/null; }
+engine() { NEO_BY=install CORE_ROOT="$core_root" "$clone/bin/neo" "$@" < /dev/null; }
 
 docker_access() {
   command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
@@ -91,9 +91,10 @@ install() {
   engine up || fail "$name up failed. The failing task is above; run this line again after it is fixed."
   step "Sign-ins"
   engine after || true
-  log_line 0 ""
   echo
-  engine status || fail "Something above says FAIL. Run this line again; if it stays, paste this output."
+  engine status || fail "Not finished: see the FAIL above. Run this line again to retry it."
+  log_line 0 ""
+  engine report || true
   printf '\nDone. Open a new terminal.\n'
 }
 

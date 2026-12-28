@@ -46,7 +46,7 @@ printf 'container\t^%s-own\nvolume\t%s-own\nvolume\t%s-before\nnetwork\t%s-net\n
 echo "file://$HOME/core/repos/test/reports.git" > settings/report.url; git init -q --bare -b main "$HOME/core/repos/test/reports.git"
 git clone -q "$HOME/core/repos/test/reports.git" /tmp/seed 2>/dev/null; git -C /tmp/seed commit -q --allow-empty -m start; git -C /tmp/seed push -q origin HEAD:main
 seen() { git -C "$HOME/core/repos/test/reports.git" show "main:$(uname -n)/report.json" 2>/dev/null; }
-printf 'sign in\ttouch "$HOME/.signed-in"\ttrue\n' > settings/after.tsv
+printf 'sign in\ttouch "$HOME/.signed-in"\ttest ! -e /tmp/signed-out\n' > settings/after.tsv
 git init -q -b main; git add -A; git commit -qm one; git clone -q --bare . "$HOME/core/repos/test/up.git"; git remote add origin "$HOME/core/repos/test/up.git"; git fetch -q; git branch -q -u origin/main; cd "$HOME"
 printf '# my shell\nalias mine=x\n' > .bashrc; mkdir -p .config/hypr Documents core/repos/mine core/notes/empty; git init -q core/repos/mine/bystander; echo a > .config/hypr/a.conf; echo d > Documents/d
 export NEO_REPO=test/neo NEO_URL="file://$HOME/core/repos/test/up.git"
@@ -58,6 +58,8 @@ line --remove || fail "remove with nothing installed"; grep -q 'Nothing to remov
 line || fail "the install line"; grep -q '^Done' /tmp/out || fail "the script did not run to its last line"; grep -q FAIL /tmp/out && fail "status has a FAIL"
 grep -q 'sign in: already done' /tmp/out || fail "sign-in step"
 seen | grep -q '"state": "ok"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":0' || fail "the install did not report itself"
+touch /tmp/signed-out; line && fail "said yes without the sign-in"; grep -q '^Done' /tmp/out && fail "said Done without the sign-in"; seen | grep -q '"state": "failing"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":1.*Not finished' || fail "the missing sign-in was not reported"
+rm /tmp/signed-out; line || fail "retry"
 step "one piped line installs everything and runs to the end"
 
 git -C "$f/neo" commit -q --allow-empty -m two; git -C "$f/neo" push -q; sed -i '/my shell/a # my later edit' .bashrc
