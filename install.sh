@@ -4,7 +4,7 @@ set -eu
 
 step() { step=$((step+1)); printf '\n[%s/%s] %s\n' "$step" "$steps" "$1"; }
 log_line() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"%s","repo":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$action" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
-fail() { printf '\n%s\n' "$1"; log_line 1 "step $step"; exit 1; }
+fail() { printf '\n%s\n' "$1"; log_line 1 "step $step"; if [ -x "$clone/bin/neo" ]; then engine report || true; fi; exit 1; }
 
 clip() {
   if command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
