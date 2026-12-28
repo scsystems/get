@@ -11,7 +11,7 @@ bin_dir="$HOME/.local/bin"
 img=alpine:3.21
 step=0
 step() { step=$((step+1)); printf '\n[%s/6] %s\n' "$step" "$1"; }
-log_install() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"install","commit":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname)" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
+log_install() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"install","repo":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname)" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
 fail() { echo "$1"; log_install 1 "step $step"; exit 1; }
 
 clip() {
