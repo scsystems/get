@@ -1,12 +1,18 @@
 #!/bin/sh
 set -eu
-dir="$HOME/repos/scsystems"
+repo="${NEO_REPO:-scsystems/neo}"
+core_root="${CORE_ROOT:-$HOME/core}"
+dir="$core_root/repos/${repo%/*}"
+name="${repo#*/}"
+runs="$core_root/data/neo/runs.jsonl"
+t0=$(date +%s)
 gh_config="$HOME/.config/gh"
 bin_dir="$HOME/.local/bin"
 img=alpine:3.21
 step=0
 step() { step=$((step+1)); printf '\n[%s/6] %s\n' "$step" "$1"; }
-fail() { echo "$1"; exit 1; }
+log_install() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"install","commit":"%s","rc":%s,"seconds":%s,"failed":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname)" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$2" >> "$runs"; }
+fail() { echo "$1"; log_install 1 "step $step"; exit 1; }
 
 clip() {
   if command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
@@ -56,20 +62,19 @@ else
 fi
 in_gh "$img" chown -R "$(id -u):$(id -g)" /gh
 
-step "Downloading neo and core_docker"
-for name in neo core_docker; do
-  if [ -d "$dir/$name/.git" ]; then
-    echo "$name: already in $dir/$name"
-  else
-    in_gh -v "$dir:/out" -e HOST_UID="$(id -u):$(id -g)" "$img" sh -c "
-      set -e
-      apk add -q git github-cli >/dev/null
-      gh auth setup-git -h github.com
-      git clone -q https://github.com/scsystems/$name.git /out/$name
-      chown -R \"\$HOST_UID\" /out/$name /gh
-    " || fail "Could not download $name. Check that your GitHub account can read scsystems/$name."
-  fi
-done
+step "Downloading $repo"
+if [ -d "$dir/$name/.git" ]; then
+  echo "$name: already in $dir/$name"
+else
+  mkdir -p "$dir"
+  in_gh -v "$dir:/out" -e HOST_UID="$(id -u):$(id -g)" "$img" sh -c "
+    set -e
+    apk add -q git github-cli >/dev/null
+    gh auth setup-git -h github.com
+    git clone -q https://github.com/$repo.git /out/$name
+    chown -R \"\$HOST_UID\" /out/$name /gh
+  " || fail "Could not download $repo. Check that your GitHub account can read it."
+fi
 
 step "Adding gh and git sign-in"
 docker build -q -t core-gh - >/dev/null <<'DOCKERFILE'
@@ -85,12 +90,13 @@ WRAPPER
 chmod +x "$bin_dir/gh"
 git config --global credential.https://github.com.helper "!$bin_dir/gh auth git-credential"
 
-step "Building the Neo (neo/bin/neo up)"
-"$dir/neo/bin/neo" up || fail "neo/bin/neo up failed"
+step "Building every node ($name/bin/neo up)"
+CORE_ROOT="$core_root" "$dir/$name/bin/neo" up || fail "$name/bin/neo up failed; $name/bin/neo stats names the failing task"
 
-step "Signing in to Claude for scs-cdr"
-if [ -r /dev/tty ]; then
-  "$dir/core_docker/tools/scs-cdr" --login < /dev/tty || echo "Claude sign-in did not finish; run: scs-cdr --login"
-fi
+step "Interactive steps ($name/bin/neo after)"
+CORE_ROOT="$core_root" "$dir/$name/bin/neo" after || true
+
+log_install 0 ""
 echo
-echo "Done. Open a new terminal and run: scs-cdr   (check the Neo any time: $dir/neo/bin/neo status)"
+CORE_ROOT="$core_root" "$dir/$name/bin/neo" status || true
+echo "Done. Open a new terminal. Check any time: $dir/$name/bin/neo status"
