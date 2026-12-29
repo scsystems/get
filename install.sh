@@ -113,14 +113,14 @@ remove() {
   step "Removing every node"
   mkdir -p "$gh_config"
   if docker image inspect core-gh >/dev/null 2>&1; then latest; fi
-  engine remove $keep || fail "The removal stopped before it finished. Run this line again."
+  engine remove $all || fail "The removal stopped before it finished. Run this line again."
   step "Removing the installer's own files"
   kept=
   if [ -z "$(git -C "$clone" status --porcelain)" ] && [ -z "$(git -C "$clone" log --branches --not --remotes --oneline)" ]; then rm -rf "$clone"; fi
   rm -rf "$core_root/data/neo"
   if grep -qs core-gh "$bin_dir/gh"; then rm -f "$bin_dir/gh"; fi
   if ! command -v gh >/dev/null 2>&1; then
-    if [ -n "$keep" ] && [ -s "$gh_config/hosts.yml" ]; then mkdir -p "$saved_gh"; chmod 700 "$HOME/neo-archive" "$saved_gh"; cp -p "$gh_config"/* "$saved_gh/"; fi
+    if [ -z "$all" ] && [ -s "$gh_config/hosts.yml" ]; then mkdir -p "$saved_gh"; chmod 700 "$HOME/neo-archive" "$saved_gh"; cp -p "$gh_config"/* "$saved_gh/"; fi
     rm -rf "$gh_config"
   fi
   if [ "$(git config --global --get credential.https://github.com.helper || true)" = "$helper" ]; then git config --global --remove-section credential.https://github.com; fi
@@ -141,7 +141,7 @@ remove() {
       if [ -n "$(git -C "$r" status --porcelain)$(git -C "$r" log --branches --not --remotes --oneline 2>/dev/null)" ]; then echo "$r"; fi
     done)
   fi
-  if [ -n "$keep" ]; then printf '\nRemoved. Your logs, logins and sessions are in %s, and the next install puts them back.\n' "$HOME/neo-archive"
+  if [ -z "$all" ]; then printf '\nRemoved. Your logs, logins and sessions are in %s, and the next install puts them back.\n' "$HOME/neo-archive"
   else
     rm -rf "$saved_gh"; rmdir "$HOME/neo-archive" 2>/dev/null || true
     printf '\nRemoved. Nothing is left behind.\n'
@@ -150,8 +150,8 @@ remove() {
 }
 
 main() {
-  action=install keep=''
-  case "$*" in '') ;; --remove) action=remove ;; '--remove --keep') action=remove keep=keep ;; *) echo "usage: install.sh [--remove [--keep]]" >&2; exit 2 ;; esac
+  action=install all=''
+  case "$*" in '') ;; --remove) action=remove ;; '--remove --all') action=remove all=all ;; *) echo "usage: install.sh [--remove [--all]]" >&2; exit 2 ;; esac
   repo="${NEO_REPO:-scsystems/neo}"
   url="${NEO_URL:-https://github.com/$repo.git}"
   name="${repo#*/}"

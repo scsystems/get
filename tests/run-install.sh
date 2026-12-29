@@ -69,7 +69,7 @@ step "the same line upgrades"
 sed -i '/# my later edit/d' .bashrc
 
 mkdir -p /etc/systemd/system/docker.socket.d; echo x > /etc/systemd/system/docker.socket.d/user-access.conf
-line --remove || fail "the remove line"
+line --remove --all || fail "the remove line"
 grep -q 'bystander' /tmp/out && fail "said it kept a repo that is not its own"
 snap > /tmp/after; diff /tmp/before /tmp/after || fail "the home folder is not what it was"
 for k in "container $id-own-1" "volume $id-own" "network $id-net" "image $id-image"; do docker ${k% *} inspect "${k#* }" >/dev/null 2>&1 && fail "left behind: $k"; done
@@ -78,16 +78,17 @@ docker volume inspect "$id-before" >/dev/null 2>&1 || fail "removed a volume tha
 [ -e /etc/systemd/system/docker.socket.d ] && fail "Docker access was not taken back"; grep -q -- '-x u:me' "$f/setfacl.log" || fail "the socket permission was not taken back"
 [ ! -e neo-archive ] || fail "left the archive behind"; grep -q "Nothing is left behind" /tmp/out || fail "did not say so"
 seen | grep -q '"state": "removed"' || fail "the removal did not report itself"
-step "one line removes it, and the machine is what it was, with nothing left behind"
+step "one line removes it, and with --all the machine is what it was, nothing left behind"
 
 line || fail "install after remove"; grep -q '^Done' /tmp/out || fail "reinstall did not finish"
-grep -q 'Put back' /tmp/out && fail "something survived a plain remove"
+grep -q 'Put back' /tmp/out && fail "something survived --all"
 docker run --rm -v "$id-own:/v" alpine:3.21 sh -c 'echo mine > /v/login'; mkdir -p .config/gh; echo token > .config/gh/hosts.yml
-line --remove --keep || fail "remove and keep"; [ "$(cat neo-archive/gh/hosts.yml)" = token ] && [ ! -e .config/gh ] || fail "the GitHub login was not saved"
+line --remove || fail "a plain remove"; [ "$(cat neo-archive/gh/hosts.yml)" = token ] && [ ! -e .config/gh ] || fail "the GitHub login was not saved"
 a=$(ls neo-archive/*.tar.gz); [ "$(stat -c %a "$a")" = 600 ] || fail "archive mode"; tar xzOf "$a" "./volumes/$id-own/session" | grep -x session >/dev/null || fail "the archive lacks the session"; tar tzf "$a" | grep 'neo/runs.jsonl' >/dev/null || fail "the archive lacks the run log"
-line || fail "install after keep"; grep -q 'Put back from' /tmp/out || fail "nothing was put back"; [ "$(docker run --rm -v "$id-own:/v" alpine:3.21 cat /v/login)" = mine ] && [ "$(cat .config/gh/hosts.yml)" = token ] || fail "the logins did not come back"
-step "with --keep, the next install has the logins and sessions back"
+line || fail "install after a plain remove"; grep -q 'Put back from' /tmp/out || fail "nothing was put back"; [ "$(docker run --rm -v "$id-own:/v" alpine:3.21 cat /v/login)" = mine ] && [ "$(cat .config/gh/hosts.yml)" = token ] || fail "the logins did not come back"
+step "a plain remove leaves a backup, and the next install has the logins and sessions back"
 echo x > core/repos/test/neo/mine; line --remove || fail "remove with local work"; [ -f core/repos/test/neo/mine ] || fail "local work was deleted"; grep -q 'not pushed' /tmp/out || fail "kept work was not reported"
+line --remove --all || fail "remove the backup too"; [ ! -e neo-archive ] || fail "--all left the backup"
 step "it installs again, and removing never deletes unpushed work"
 S
 host 'bash "$HOME/.fixture/scenario.sh"' || exit 1
