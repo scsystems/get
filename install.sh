@@ -43,15 +43,21 @@ RUN apk add --no-cache github-cli git
 DOCKERFILE
   case "$url" in https://github.com/*) ;; *) echo "GitHub: not needed for $url"; return 0 ;; esac
   if in_gh gh auth status -h github.com >/dev/null 2>&1; then echo "GitHub: already signed in"; return 0; fi
-  c=$(docker run -d -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" core-gh gh auth login -h github.com -p https -w --skip-ssh-key)
-  code=
-  while [ -z "$code" ]; do
-    running=$(docker inspect -f '{{.State.Running}}' "$c")
-    code=$(docker logs "$c" 2>&1 | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}' | head -1 || true)
-    [ "$running" = true ] || break
-    sleep 1
+  code='' try=1
+  while :; do
+    c=$(docker run -d -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" core-gh gh auth login -h github.com -p https -w --skip-ssh-key)
+    while [ -z "$code" ]; do
+      running=$(docker inspect -f '{{.State.Running}}' "$c")
+      code=$(docker logs "$c" 2>&1 | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}' | head -1 || true)
+      [ "$running" = true ] || break
+      sleep 1
+    done
+    [ -z "$code" ] || break
+    out=$(docker logs "$c" 2>&1 | tail -3); docker rm -f "$c" >/dev/null
+    [ "$try" -lt 5 ] || fail "GitHub sign-in did not start after $try tries. Run this line again in a minute. GitHub said: $out"
+    echo "GitHub did not answer the sign-in; trying again"
+    sleep $((try * 3)); try=$((try + 1))
   done
-  [ -n "$code" ] || { out=$(docker logs "$c" 2>&1 | tail -3); docker rm -f "$c" >/dev/null; fail "GitHub sign-in did not start: $out"; }
   clip "$code"
   browse https://github.com/login/device
   echo "GitHub sign-in: your code $code is on the clipboard. In the page that opened, paste it and approve."
