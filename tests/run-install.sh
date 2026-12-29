@@ -76,11 +76,17 @@ for k in "container $id-own-1" "volume $id-own" "network $id-net" "image $id-ima
 git -C core/repos/mine/bystander fsck >/dev/null 2>&1 && git -C core/repos/test/up.git rev-parse main >/dev/null 2>&1 || fail "another repo was damaged"
 docker volume inspect "$id-before" >/dev/null 2>&1 || fail "removed a volume that was there before the install"
 [ -e /etc/systemd/system/docker.socket.d ] && fail "Docker access was not taken back"; grep -q -- '-x u:me' "$f/setfacl.log" || fail "the socket permission was not taken back"
-a=$(ls neo-archive/*.tar.gz); [ "$(stat -c %a "$a")" = 600 ] || fail "archive mode"; tar xzOf "$a" "./volumes/$id-own/session" | grep -x session >/dev/null || fail "the archive lacks the session"; tar tzf "$a" | grep 'neo/runs.jsonl' >/dev/null || fail "the archive lacks the run log"
+[ ! -e neo-archive ] || fail "left the archive behind"; grep -q "Nothing is left behind" /tmp/out || fail "did not say so"
 seen | grep -q '"state": "removed"' || fail "the removal did not report itself"
-step "one line removes it, and the machine is what it was, with the data saved"
+step "one line removes it, and the machine is what it was, with nothing left behind"
 
 line || fail "install after remove"; grep -q '^Done' /tmp/out || fail "reinstall did not finish"
+grep -q 'Put back' /tmp/out && fail "something survived a plain remove"
+docker run --rm -v "$id-own:/v" alpine:3.21 sh -c 'echo mine > /v/login'; mkdir -p .config/gh; echo token > .config/gh/hosts.yml
+line --remove --keep || fail "remove and keep"; [ "$(cat neo-archive/gh/hosts.yml)" = token ] && [ ! -e .config/gh ] || fail "the GitHub login was not saved"
+a=$(ls neo-archive/*.tar.gz); [ "$(stat -c %a "$a")" = 600 ] || fail "archive mode"; tar xzOf "$a" "./volumes/$id-own/session" | grep -x session >/dev/null || fail "the archive lacks the session"; tar tzf "$a" | grep 'neo/runs.jsonl' >/dev/null || fail "the archive lacks the run log"
+line || fail "install after keep"; grep -q 'Put back from' /tmp/out || fail "nothing was put back"; [ "$(docker run --rm -v "$id-own:/v" alpine:3.21 cat /v/login)" = mine ] && [ "$(cat .config/gh/hosts.yml)" = token ] || fail "the logins did not come back"
+step "with --keep, the next install has the logins and sessions back"
 echo x > core/repos/test/neo/mine; line --remove || fail "remove with local work"; [ -f core/repos/test/neo/mine ] || fail "local work was deleted"; grep -q 'not pushed' /tmp/out || fail "kept work was not reported"
 step "it installs again, and removing never deletes unpushed work"
 S

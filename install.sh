@@ -37,6 +37,7 @@ docker_access() {
 
 github_sign_in() {
   mkdir -p "$gh_config" "$clone_parent" "$bin_dir"
+  if [ ! -e "$gh_config/hosts.yml" ] && [ -s "$saved_gh/hosts.yml" ]; then cp -p "$saved_gh"/* "$gh_config/"; echo "GitHub: using the login saved at the last removal"; fi
   docker build -q -t core-gh - >/dev/null <<'DOCKERFILE'
 FROM alpine:3.21
 RUN apk add --no-cache github-cli git
@@ -112,13 +113,16 @@ remove() {
   step "Removing every node"
   mkdir -p "$gh_config"
   if docker image inspect core-gh >/dev/null 2>&1; then latest; fi
-  engine remove || fail "The removal stopped before it finished. Nothing was lost; run this line again."
+  engine remove $keep || fail "The removal stopped before it finished. Run this line again."
   step "Removing the installer's own files"
   kept=
   if [ -z "$(git -C "$clone" status --porcelain)" ] && [ -z "$(git -C "$clone" log --branches --not --remotes --oneline)" ]; then rm -rf "$clone"; fi
   rm -rf "$core_root/data/neo"
   if grep -qs core-gh "$bin_dir/gh"; then rm -f "$bin_dir/gh"; fi
-  if ! command -v gh >/dev/null 2>&1; then rm -rf "$gh_config"; fi
+  if ! command -v gh >/dev/null 2>&1; then
+    if [ -n "$keep" ] && [ -s "$gh_config/hosts.yml" ]; then mkdir -p "$saved_gh"; chmod 700 "$HOME/neo-archive" "$saved_gh"; cp -p "$gh_config"/* "$saved_gh/"; fi
+    rm -rf "$gh_config"
+  fi
   if [ "$(git config --global --get credential.https://github.com.helper || true)" = "$helper" ]; then git config --global --remove-section credential.https://github.com; fi
   if [ -f "$HOME/.gitconfig" ] && [ ! -s "$HOME/.gitconfig" ]; then rm -f "$HOME/.gitconfig"; fi
   docker image rm -f core-gh neo-ansible >/dev/null 2>&1 || true
@@ -137,13 +141,17 @@ remove() {
       if [ -n "$(git -C "$r" status --porcelain)$(git -C "$r" log --branches --not --remotes --oneline 2>/dev/null)" ]; then echo "$r"; fi
     done)
   fi
-  printf '\nRemoved. Your logs, logins and sessions are in %s; delete it when you do not want them.\n' "$HOME/neo-archive"
+  if [ -n "$keep" ]; then printf '\nRemoved. Your logs, logins and sessions are in %s, and the next install puts them back.\n' "$HOME/neo-archive"
+  else
+    rm -rf "$saved_gh"; rmdir "$HOME/neo-archive" 2>/dev/null || true
+    printf '\nRemoved. Nothing is left behind.\n'
+  fi
   if [ -n "$kept" ]; then printf 'Kept, because of work that is not pushed:\n%s\n' "$kept"; fi
 }
 
 main() {
-  action=install
-  case "$*" in '') ;; --remove) action=remove ;; *) echo "usage: install.sh [--remove]" >&2; exit 2 ;; esac
+  action=install keep=''
+  case "$*" in '') ;; --remove) action=remove ;; '--remove --keep') action=remove keep=keep ;; *) echo "usage: install.sh [--remove [--keep]]" >&2; exit 2 ;; esac
   repo="${NEO_REPO:-scsystems/neo}"
   url="${NEO_URL:-https://github.com/$repo.git}"
   name="${repo#*/}"
@@ -152,6 +160,7 @@ main() {
   clone="$clone_parent/$name"
   runs="$core_root/data/neo/runs.jsonl"
   gh_config="$HOME/.config/gh"
+  saved_gh="$HOME/neo-archive/gh"
   bin_dir="$HOME/.local/bin"
   helper="!$bin_dir/gh auth git-credential"
   access=/etc/systemd/system/docker.socket.d/user-access.conf

@@ -2,8 +2,10 @@
 
 ```sh
 curl -fsSL scsys.dev | sh                      # install, repair or update
-curl -fsSL scsys.dev | sh -s -- --remove       # put the machine back as it was
+curl -fsSL scsys.dev | sh -s -- --remove       # put the machine back as it was, nothing left behind
 ```
+
+`--remove --keep` saves the logins and sessions in `~/neo-archive`, and the next install puts them back.
 
 Needs Docker. Asks for your sudo password on Linux, one GitHub approval, and on a new machine what it is for. Then it runs the
 engine in scsystems/neo. Nothing secret lives here.

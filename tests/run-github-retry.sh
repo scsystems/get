@@ -6,7 +6,7 @@ fail() { echo "FAIL: $*"; cat "$t/out"; exit 1; }
 sed '$d' install.sh > "$t/lib.sh"
 cat > "$t/run.sh" <<'S'
 . "$1/lib.sh"
-gh_config=$1/g clone_parent=$1/p bin_dir=$1/b core_root=$1/c url=https://github.com/a/b
+gh_config=$1/g saved_gh=$1/s clone_parent=$1/p bin_dir=$1/b core_root=$1/c url=https://github.com/a/b
 clip() { :; }; browse() { echo "browser $1"; }; sleep() { :; }; in_gh() { return 1; }
 fail() { echo "stopped: $1"; exit 1; }
 docker() {
