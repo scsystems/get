@@ -184,8 +184,18 @@ facts() {
   fact gdm3_file 'test -f /etc/gdm3/custom.conf && echo yes || echo no'
   fact gdm3_autologin "grep -E '^AutomaticLogin(Enable)? *=' /etc/gdm3/custom.conf | paste -sd' ' -"
   fact sshd 'systemctl is-active ssh || systemctl is-active sshd'
+  fact ssh_socket 'systemctl is-active ssh.socket'
+  fact ssh_server "dpkg-query -W -f '\${Version}' openssh-server"
   fact ssh_password "grep -hiE '^ *PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf | paste -sd' ' -"
   fact linger 'loginctl show-user "$(id -un)" -p Linger --value'
+  fact memory_available_kb "sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo"
+  fact lan_address "hostname -I | cut -d' ' -f1"
+  fact docker_service 'systemctl is-active docker'
+  fact docker_group 'id -nG | tr " " "\n" | grep -qx docker && echo yes || echo no'
+  fact nvidia_container_toolkit "dpkg-query -W -f '\${Version}' nvidia-container-toolkit"
+  fact nvidia_runtime_in_docker_config "grep -c nvidia /etc/docker/daemon.json"
+  fact port_11434 "ss -ltnH 'sport = :11434' | wc -l"
+  fact lsusb 'command -v lsusb'
   fact managed_already 'test -d "$HOME/core/data/matrix" && echo yes || echo no'
 }
 
