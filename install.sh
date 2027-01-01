@@ -191,30 +191,18 @@ facts() {
 
 discover() {
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  runs="$tmp/runs.jsonl" clone="$tmp/none" clone_parent="$tmp/x" bin_dir="$tmp/bin" saved_gh="$tmp/none" steps=2
-  reports="${MATRIX_REPORTS_URL:-https://github.com/scsystems/core_matrix-reports.git}"
-  url="$reports"
-  machine=$(uname -n) stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  step "Reading this machine (nothing is changed)"
+  endpoint="${MATRIX_DISCOVER_URL:-https://scsys.dev/d}"
+  printf '\nReading this machine (nothing is changed)\n\n'
   facts > "$tmp/discovery.txt"
   cat "$tmp/discovery.txt"
-  step "Saving what was read"
-  if ! docker info >/dev/null 2>&1; then printf '\nNot saved: Docker does not answer for %s here, and saving uses it. The facts are above.\n' "$USER"; exit 1; fi
-  had_gh=no had_base=no mount='' saved=yes
-  if docker image inspect core-gh >/dev/null 2>&1; then had_gh=yes; fi
-  if docker image inspect alpine:3.21 >/dev/null 2>&1; then had_base=yes; fi
-  if [ ! -s "$gh_config/hosts.yml" ]; then gh_config="$tmp/gh"; fi
-  case "$reports" in file://*) mount="${reports#file://}" ;; esac
-  github_sign_in
-  docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" ${mount:+-v "$mount:$mount"} core-gh sh -c '
-    gh auth setup-git -h github.com 2>/dev/null; set -e
-    git clone -q --depth 1 "$1" /tmp/r && mkdir -p "/tmp/r/$2/discovery" && cat > "/tmp/r/$2/discovery/$3.txt"
-    cd /tmp/r && git add -A && git -c user.name="$4" -c user.email="$4@$2" commit -q -m "$2: discovered" && git push -q' \
-    sh "$reports" "$machine" "$stamp" "$USER" < "$tmp/discovery.txt" || saved=no
-  if [ "$had_gh" = no ]; then docker image rm -f core-gh >/dev/null 2>&1 || true; fi
-  if [ "$had_base" = no ]; then docker image rm alpine:3.21 >/dev/null 2>&1 || true; fi
-  if [ "$saved" = no ]; then printf '\nNot saved: %s could not be written. The facts are above.\n' "$reports"; exit 1; fi
-  printf '\nSaved as %s/discovery/%s.txt in %s. Nothing was left on this machine.\n' "$machine" "$stamp" "${reports%.git}"
+  printf '\nSaving what was read to %s\n\n' "$endpoint"
+  code=$(curl -sS -m 30 -o "$tmp/answer" -w '%{http_code}' -X POST -H 'Content-Type: text/plain' --data-binary "@$tmp/discovery.txt" "$endpoint" 2> "$tmp/error") || code=000
+  if [ "$code" = 200 ] && grep -q '^Saved as ' "$tmp/answer"; then
+    printf '%s Nothing was left on this machine.\n' "$(head -n 1 "$tmp/answer")"
+    return 0
+  fi
+  printf 'Not saved: %s answered %s %s. The facts are above.\n' "$endpoint" "$code" "$(head -c 200 "$tmp/answer" "$tmp/error" 2>/dev/null | grep -v '^==>' | tr '\n' ' ')"
+  exit 1
 }
 
 main() {
