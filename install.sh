@@ -4,7 +4,7 @@ set -eu
 
 step() { step=$((step+1)); printf '\n[%s/%s] %s\n' "$step" "$steps" "$1"; }
 log_line() { mkdir -p "${runs%/*}" && printf '{"time":"%s","host":"%s","cmd":"%s","repo":"%s","rc":%s,"seconds":%s,"failed":"%s","changed":"","by":"install","user":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(uname -n)" "$action" "$repo" "$1" "$(( $(date +%s) - t0 ))" "$(printf '%s' "$2" | tr -d '"\\' | tr '\n\t' '  ' | cut -c1-300)" "$(id -un)" >> "$runs"; }
-fail() { printf '\n%s\n' "$1"; log_line 1 "step $step: $1"; if [ -x "$clone/bin/neo" ]; then engine report || true; fi; exit 1; }
+fail() { printf '\n%s\n' "$1"; log_line 1 "step $step: $1"; if [ -x "$clone/bin/matrix" ]; then engine report || true; fi; exit 1; }
 
 clip() {
   if command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
@@ -18,7 +18,7 @@ browse() {
 }
 
 in_gh() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" -v "$core_root:$core_root" core-gh "$@"; }
-engine() { NEO_BY=install CORE_ROOT="$core_root" "$clone/bin/neo" "$@" < /dev/null; }
+engine() { MATRIX_BY=install CORE_ROOT="$core_root" "$clone/bin/matrix" "$@" < /dev/null; }
 
 docker_access() {
   command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
@@ -91,6 +91,7 @@ WRAPPER
 
 install() {
   steps=5
+  if [ -d "$HOME/neo-archive" ] && [ ! -e "$HOME/matrix-archive" ]; then mv "$HOME/neo-archive" "$HOME/matrix-archive"; echo "Backup: moved from the old name, ~/neo-archive"; fi
   step "Docker"; docker_access
   step "GitHub"; github_sign_in
   step "Getting $repo"; latest; git_sign_in
@@ -117,15 +118,15 @@ remove() {
   step "Removing the installer's own files"
   kept=
   if [ -z "$(git -C "$clone" status --porcelain)" ] && [ -z "$(git -C "$clone" log --branches --not --remotes --oneline)" ]; then rm -rf "$clone"; fi
-  rm -rf "$core_root/data/neo"
+  rm -rf "$core_root/data/matrix"
   if grep -qs core-gh "$bin_dir/gh"; then rm -f "$bin_dir/gh"; fi
   if ! command -v gh >/dev/null 2>&1; then
-    if [ -z "$all" ] && [ -s "$gh_config/hosts.yml" ]; then mkdir -p "$saved_gh"; chmod 700 "$HOME/neo-archive" "$saved_gh"; cp -p "$gh_config"/* "$saved_gh/"; fi
+    if [ -z "$all" ] && [ -s "$gh_config/hosts.yml" ]; then mkdir -p "$saved_gh"; chmod 700 "$HOME/matrix-archive" "$saved_gh"; cp -p "$gh_config"/* "$saved_gh/"; fi
     rm -rf "$gh_config"
   fi
   if [ "$(git config --global --get credential.https://github.com.helper || true)" = "$helper" ]; then git config --global --remove-section credential.https://github.com; fi
   if [ -f "$HOME/.gitconfig" ] && [ ! -s "$HOME/.gitconfig" ]; then rm -f "$HOME/.gitconfig"; fi
-  docker image rm -f core-gh neo-ansible >/dev/null 2>&1 || true
+  docker image rm -f core-gh matrix-ansible >/dev/null 2>&1 || true
   for d in "$core_root"/repos/* "$core_root/repos" "$core_root/data" "$core_root"; do rmdir "$d" 2>/dev/null || true; done
   for d in .ansible/tmp .ansible .config/systemd/user/timers.target.wants .config/systemd/user .config/systemd .config .local/bin .local .cache; do rmdir "$HOME/$d" 2>/dev/null || true; done
   if [ -f "$access" ]; then
@@ -141,9 +142,9 @@ remove() {
       if [ -n "$(git -C "$r" status --porcelain)$(git -C "$r" log --branches --not --remotes --oneline 2>/dev/null)" ]; then echo "$r"; fi
     done)
   fi
-  if [ -z "$all" ]; then printf '\nRemoved. Your logs, logins and sessions are in %s, and the next install puts them back.\n' "$HOME/neo-archive"
+  if [ -z "$all" ]; then printf '\nRemoved. Your logs, logins and sessions are in %s, and the next install puts them back.\n' "$HOME/matrix-archive"
   else
-    rm -rf "$saved_gh"; rmdir "$HOME/neo-archive" 2>/dev/null || true
+    rm -rf "$saved_gh"; rmdir "$HOME/matrix-archive" 2>/dev/null || true
     printf '\nRemoved. Nothing is left behind.\n'
   fi
   if [ -n "$kept" ]; then printf 'Kept, because of work that is not pushed:\n%s\n' "$kept"; fi
@@ -152,15 +153,15 @@ remove() {
 main() {
   action=install all=''
   case "$*" in '') ;; --remove) action=remove ;; '--remove --all') action=remove all=all ;; *) echo "usage: install.sh [--remove [--all]]" >&2; exit 2 ;; esac
-  repo="${NEO_REPO:-scsystems/neo}"
-  url="${NEO_URL:-https://github.com/$repo.git}"
+  repo="${MATRIX_REPO:-scsystems/core_matrix}"
+  url="${MATRIX_URL:-https://github.com/$repo.git}"
   name="${repo#*/}"
   core_root="${CORE_ROOT:-$HOME/core}"
   clone_parent="$core_root/repos/${repo%/*}"
   clone="$clone_parent/$name"
-  runs="$core_root/data/neo/runs.jsonl"
+  runs="$core_root/data/matrix/runs.jsonl"
   gh_config="$HOME/.config/gh"
-  saved_gh="$HOME/neo-archive/gh"
+  saved_gh="$HOME/matrix-archive/gh"
   bin_dir="$HOME/.local/bin"
   helper="!$bin_dir/gh auth git-credential"
   access=/etc/systemd/system/docker.socket.d/user-access.conf
