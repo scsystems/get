@@ -196,6 +196,8 @@ facts() {
   fact nvidia_runtime_in_docker_config "grep -c nvidia /etc/docker/daemon.json"
   fact port_11434 "ss -ltnH 'sport = :11434' | wc -l"
   fact lsusb 'command -v lsusb'
+  fact usb_devices "lsusb | cut -d' ' -f6 | paste -sd' ' - | cut -c1-400"
+  fact video_devices "ls /dev/video* | paste -sd' ' - | cut -c1-200"
   fact managed_already 'test -d "$HOME/core/data/matrix" && echo yes || echo no'
 }
 
