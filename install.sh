@@ -185,6 +185,7 @@ facts() {
   fact gdm3_autologin "grep -E '^AutomaticLogin(Enable)? *=' /etc/gdm3/custom.conf | paste -sd' ' -"
   fact sshd 'systemctl is-active ssh || systemctl is-active sshd'
   fact ssh_socket 'systemctl is-active ssh.socket'
+  fact ssh_clients_last_day "journalctl -u ssh -u sshd --since -1day --no-pager -o cat | grep -oE '([0-9]{1,3}[.]){3}[0-9]{1,3}' | sort | uniq -c | sort -rn | head -n 5 | tr -s ' ' | sed 's/^ //; s/ /x /' | paste -sd',' -"
   fact ssh_server "dpkg-query -W -f '\${Version}' openssh-server"
   fact ssh_password "grep -hiE '^ *PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf | paste -sd' ' -"
   fact linger 'loginctl show-user "$(id -un)" -p Linger --value'
