@@ -150,9 +150,76 @@ remove() {
   if [ -n "$kept" ]; then printf 'Kept, because of work that is not pushed:\n%s\n' "$kept"; fi
 }
 
+fact() { printf '%s\t%s\n' "$1" "$( { eval "$2"; } 2>/dev/null < /dev/null | head -n 1 | tr '\t' ' ' || true)"; }
+
+facts() {
+  fact time 'date -u +%Y-%m-%dT%H:%M:%SZ'
+  fact hostname 'uname -n'
+  fact user 'id -un'
+  fact system '. /etc/os-release && echo "$PRETTY_NAME"'
+  fact kernel 'uname -sr'
+  fact arch 'uname -m'
+  fact model 'tr -d "\0" < /proc/device-tree/model'
+  fact tegra 'cat /etc/nv_tegra_release'
+  fact jetpack "dpkg-query -W -f '\${Version}' nvidia-jetpack"
+  fact l4t "dpkg-query -W -f '\${Version}' nvidia-l4t-core"
+  fact memory_kb "sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo"
+  fact disk_free_kb "df -Pk / | sed -n '2p' | tr -s ' ' | cut -d' ' -f4"
+  fact shell 'echo "$SHELL"'
+  fact curl 'command -v curl'
+  fact git 'git --version'
+  fact python3 'python3 --version'
+  fact setfacl 'command -v setfacl'
+  fact systemctl 'command -v systemctl'
+  fact docker 'docker --version'
+  fact docker_answers 'docker info >/dev/null 2>&1 && echo yes || echo no'
+  fact docker_runtimes "docker info --format '{{range \$k, \$v := .Runtimes}}{{\$k}} {{end}}'"
+  fact docker_default_runtime "docker info --format '{{.DefaultRuntime}}'"
+  fact apt 'command -v apt-get'
+  fact pacman 'command -v pacman'
+  fact flatpak 'command -v flatpak'
+  fact sudo 'command -v sudo'
+  fact sudo_without_password 'sudo -k -n true 2>/dev/null && echo yes || echo no'
+  fact login_screen 'cat /etc/X11/default-display-manager'
+  fact gdm3_file 'test -f /etc/gdm3/custom.conf && echo yes || echo no'
+  fact gdm3_autologin "grep -E '^AutomaticLogin(Enable)? *=' /etc/gdm3/custom.conf | paste -sd' ' -"
+  fact sshd 'systemctl is-active ssh || systemctl is-active sshd'
+  fact ssh_password "grep -hiE '^ *PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf | paste -sd' ' -"
+  fact linger 'loginctl show-user "$(id -un)" -p Linger --value'
+  fact managed_already 'test -d "$HOME/core/data/matrix" && echo yes || echo no'
+}
+
+discover() {
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  runs="$tmp/runs.jsonl" clone="$tmp/none" clone_parent="$tmp/x" bin_dir="$tmp/bin" saved_gh="$tmp/none" steps=2
+  reports="${MATRIX_REPORTS_URL:-https://github.com/scsystems/core_matrix-reports.git}"
+  url="$reports"
+  machine=$(uname -n) stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  step "Reading this machine (nothing is changed)"
+  facts > "$tmp/discovery.txt"
+  cat "$tmp/discovery.txt"
+  step "Saving what was read"
+  if ! docker info >/dev/null 2>&1; then printf '\nNot saved: Docker does not answer for %s here, and saving uses it. The facts are above.\n' "$USER"; exit 1; fi
+  had_gh=no had_base=no mount='' saved=yes
+  if docker image inspect core-gh >/dev/null 2>&1; then had_gh=yes; fi
+  if docker image inspect alpine:3.21 >/dev/null 2>&1; then had_base=yes; fi
+  if [ ! -s "$gh_config/hosts.yml" ]; then gh_config="$tmp/gh"; fi
+  case "$reports" in file://*) mount="${reports#file://}" ;; esac
+  github_sign_in
+  docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -e GH_CONFIG_DIR=/gh -v "$gh_config:/gh" ${mount:+-v "$mount:$mount"} core-gh sh -c '
+    gh auth setup-git -h github.com 2>/dev/null; set -e
+    git clone -q --depth 1 "$1" /tmp/r && mkdir -p "/tmp/r/$2/discovery" && cat > "/tmp/r/$2/discovery/$3.txt"
+    cd /tmp/r && git add -A && git -c user.name="$4" -c user.email="$4@$2" commit -q -m "$2: discovered" && git push -q' \
+    sh "$reports" "$machine" "$stamp" "$USER" < "$tmp/discovery.txt" || saved=no
+  if [ "$had_gh" = no ]; then docker image rm -f core-gh >/dev/null 2>&1 || true; fi
+  if [ "$had_base" = no ]; then docker image rm alpine:3.21 >/dev/null 2>&1 || true; fi
+  if [ "$saved" = no ]; then printf '\nNot saved: %s could not be written. The facts are above.\n' "$reports"; exit 1; fi
+  printf '\nSaved as %s/discovery/%s.txt in %s. Nothing was left on this machine.\n' "$machine" "$stamp" "${reports%.git}"
+}
+
 main() {
   action=install all=''
-  case "$*" in '') ;; --remove) action=remove ;; '--remove --all') action=remove all=all ;; *) echo "usage: install.sh [--remove [--all]]" >&2; exit 2 ;; esac
+  case "$*" in '') ;; --discover) action=discover ;; --remove) action=remove ;; '--remove --all') action=remove all=all ;; *) echo "usage: install.sh [--discover | --remove [--all]]" >&2; exit 2 ;; esac
   repo="${MATRIX_REPO:-scsystems/core_matrix}"
   url="${MATRIX_URL:-https://github.com/$repo.git}"
   name="${repo#*/}"
