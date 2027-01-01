@@ -51,9 +51,10 @@ snap() { find . \( -path ./.fixture -o -path "./core/repos/test/*.git" -o -path 
 snap > /tmp/before
 
 line --remove || fail "remove with nothing installed"; grep -q 'Nothing to remove' /tmp/out || fail "message when nothing is installed"
-line || fail "no terminal to ask on"; grep -q 'no terminal to ask on' /tmp/out || fail "it did not say why nothing was installed"; if [ -e .local/bin/jq ] || grep -q matrix .bashrc; then fail "it was given something nobody chose"; fi
-ask() { { sleep 1; printf '%b' "$1"; } | script -qec "cat $f/install.sh | bash --posix" /dev/null > /tmp/out 2>&1; }
-ask '9\nx\n1,3\n' || fail "the install line"; grep -q 'What is newbox for?' /tmp/out || fail "it did not ask"; git -C core/repos/test/up.git show main:graph/hosts/newbox.yml | tr -d '\n' | grep -q 'login-set.*tools' || fail "the answer was not saved"; [ -e "$HOME/.config/systemd/user/matrix-sync.timer" ] && fail "it installed something not picked"
+line && fail "a machine with no row was installed"; grep -q "newbox has no row" /tmp/out || fail "it did not say the row is missing"; if [ -e .local/bin/jq ] || grep -q matrix .bashrc; then fail "it was given something nobody chose"; fi
+typed() { script -qec "cat $f/install.sh | bash --posix" /dev/null > /tmp/out 2>&1 < /dev/null; }
+printf 'wants: [login-set, tools]\n' > /tmp/w; git -C "$f/matrix" pull -q; cp /tmp/w "$f/matrix/graph/hosts/newbox.yml"; git -C "$f/matrix" add -A; git -C "$f/matrix" commit -qm row; git -C "$f/matrix" push -q
+typed || fail "the install line"; grep -q 'What is' /tmp/out && fail "it asked a question"; [ -e .local/bin/jq ] || fail "the row was not built"; [ -e "$HOME/.config/systemd/user/matrix-sync.timer" ] && fail "it installed something not in the row"
 printf 'wants: [login-set, tools, managed]\n' > /tmp/w; git -C "$f/matrix" pull -q; cp /tmp/w "$f/matrix/graph/hosts/newbox.yml"; git -C "$f/matrix" commit -qam more; git -C "$f/matrix" push -q
 line || fail "the install line again"; grep -q 'What is newbox for?' /tmp/out && fail "it asked twice"
 grep -q '^Done' /tmp/out || fail "not done"; grep -q '^Done' /tmp/out || fail "the script did not run to its last line"; grep -q FAIL /tmp/out && fail "status has a FAIL"
@@ -61,7 +62,7 @@ grep -q 'login: already done' /tmp/out || fail "sign-in step"
 seen | grep -q '"state": "ok"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":0' || fail "the install did not report itself"
 touch /tmp/signed-out; line && fail "said yes without the sign-in"; grep -q '^Done' /tmp/out && fail "said Done without the sign-in"; seen | grep -q '"state": "failing"' && seen | grep '"last"' | grep -q '"cmd":"install".*"rc":1.*Not finished' || fail "the missing sign-in was not reported"
 rm /tmp/signed-out; line || fail "retry"
-step "one piped line asks one question, once, and installs only the answer"
+step "one piped line asks nothing, refuses a machine with no row, and installs only what its row says"
 
 git -C "$f/matrix" commit -q --allow-empty -m two; git -C "$f/matrix" push -q; sed -i '/my shell/a # my later edit' .bashrc
 line || fail "the same line again"; grep -q ' two$' /tmp/out || fail "the second run did not update matrix"; grep -q '^Done' /tmp/out || fail "second run did not finish"

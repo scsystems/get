@@ -7,7 +7,7 @@ curl -fsSL scsys.dev | sh -s -- --remove       # put the machine back as it was,
 
 The next install puts the logins and sessions in the backup back. `--remove --all` deletes the backup too.
 
-Needs Docker. Asks for your sudo password on Linux, one GitHub approval, and on a new machine what it is for. Then it runs the
+Needs Docker. Asks for your sudo password on Linux and one GitHub approval. What a machine gets is its row in the engine repo, written before the install; a machine with no row is refused. Then it runs the
 engine in scsystems/core_matrix. Nothing secret lives here.
 
 `scsys.dev` redirects to `install.sh` on main (core_terraform `environments/scs-ops`). `tests/run-install.sh <core_matrix checkout>` runs

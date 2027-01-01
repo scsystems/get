@@ -96,7 +96,7 @@ install() {
   step "GitHub"; github_sign_in
   step "Getting $repo"; latest; git_sign_in
   step "Building every node"
-  engine ask || fail "The answer could not be saved. Run this line again."
+  engine wanted >/dev/null || fail "$(uname -n) has no row in $repo, so there is nothing to build. Add graph/hosts/$(uname -n).yml there, then run this line again."
   engine up || fail "$name up failed. The failing task is above; run this line again after it is fixed."
   step "Sign-ins"
   engine after || true
