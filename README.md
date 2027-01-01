@@ -1,7 +1,7 @@
 # get
 
 ```sh
-curl -fsSL scsys.dev | sh -s -- --discover     # read a machine and save what was read; changes nothing, leaves nothing
+curl -sL scsys.dev/d | sh                      # read a machine and save what was read; changes nothing, leaves nothing
 curl -fsSL scsys.dev | sh                      # install, repair or update
 curl -fsSL scsys.dev | sh -s -- --remove       # put the machine back as it was, with a backup in ~/matrix-archive
 ```
