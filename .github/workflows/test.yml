@@ -1,0 +1,25 @@
+name: test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: [self-hosted, scs-mac]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The two scripts parse
+        run: sh -n install.sh && sh -n discover.sh
+      - name: Retry test
+        run: bash tests/run-github-retry.sh
+      - name: Tests that need Docker
+        run: |
+          if ! docker info >/dev/null 2>&1; then echo "::warning::no Docker on this runner, so the install and discovery tests did not run"; exit 0; fi
+          bash tests/run-install.sh
+          bash tests/run-discover.sh
