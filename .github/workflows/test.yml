@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: [self-hosted, scs-mac]
+    # A public repo: the org's own runners refuse public repos, so this runs on a GitHub runner, which has Docker.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
