@@ -19,8 +19,6 @@ jobs:
         run: sh -n install.sh && sh -n discover.sh
       - name: Retry test
         run: bash tests/run-github-retry.sh
-      - name: Tests that need Docker
-        run: |
-          if ! docker info >/dev/null 2>&1; then echo "::warning::no Docker on this runner, so the install and discovery tests did not run"; exit 0; fi
-          bash tests/run-install.sh
-          bash tests/run-discover.sh
+      - name: Discovery test
+        run: bash tests/run-discover.sh
+      # tests/run-install.sh needs a checkout of the private engine repo, which this public repo's runner cannot read; it runs by hand.
